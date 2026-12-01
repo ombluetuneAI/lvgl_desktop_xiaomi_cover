@@ -1931,14 +1931,14 @@
 #endif /*LV_USE_OS == LV_OS_WINDOWS*/
 
 /** Open a window on an X11 desktop and read mouse and keyboard input. */
-#define LV_USE_X11 0
+#define LV_USE_X11 1
 
 #if LV_USE_X11
 /** Double buffering */
 #define LV_X11_DOUBLE_BUFFER 1
 
 /** Exit when all windows are closed */
-#define LV_X11_DIRECT_EXIT 1
+#define LV_X11_DIRECT_EXIT 0
 
 /** Render mode
  *  Possible values:

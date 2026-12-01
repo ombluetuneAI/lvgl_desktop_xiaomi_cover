@@ -94,7 +94,7 @@ static void on_launch_result(int rc, const char *ok_prefix, const char *fail_tex
 {
     char buf[384];
     if(rc == 0) {
-        snprintf(buf, sizeof(buf), "%s已启动（独立 Wayland 窗口）", ok_prefix);
+        snprintf(buf, sizeof(buf), "%s已启动（独立窗口）", ok_prefix);
     } else {
         snprintf(buf, sizeof(buf), "%s", fail_text ? fail_text : "启动失败");
     }
@@ -346,7 +346,7 @@ void shell_ui_create(lv_display_t *disp, const shell_fonts_t *fonts)
     apply_font(sub, fonts->body);
     lv_obj_set_style_text_color(sub, lv_color_hex(COL_MUTED), 0);
     lv_label_set_text(sub,
-                      "LVGL 主界面原型 · 作为 labwc 的普通 Wayland 窗口运行，不取代合成器或 LXQt");
+                      "LVGL 主界面原型 · Wayland 或 X11 下的普通客户端窗口，不取代合成器或桌面会话");
 
     if(!fonts->cjk) {
         lv_obj_t *warn = lv_label_create(body);
@@ -414,7 +414,7 @@ void shell_ui_create(lv_display_t *disp, const shell_fonts_t *fonts)
     apply_font(hint, fonts->small);
     lv_obj_set_style_text_color(hint, lv_color_hex(COL_MUTED), 0);
     lv_label_set_text(hint,
-                      "浏览器会在新的 Wayland 窗口中打开，不嵌入本界面。按 Esc 或关闭窗口即可退出。");
+                      "浏览器会在新的独立窗口中打开，不嵌入本界面。按 Esc 或关闭窗口即可退出。");
 
     /* Toast overlay (created last so it stacks on top). */
     g_toast = lv_label_create(scr);
