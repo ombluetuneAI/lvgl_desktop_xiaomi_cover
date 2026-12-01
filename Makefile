@@ -1,9 +1,9 @@
-# lvgl-shell — first-run Wayland / LVGL tablet shell for cloverplus Debian.
+# lvgl-shell — LVGL tablet shell (Wayland + X11) for cloverplus Debian.
 # Default target cross-compiles an aarch64 glibc binary.
 # Requires the LVGL submodule: git submodule update --init --recursive
 #
 #   make            # aarch64 (for the tablet)
-#   make native     # optional x86_64 build for a labwc session on this machine
+#   make native     # optional x86_64 build for local Wayland or X11 session
 #   make clean
 
 CMAKE     ?= cmake

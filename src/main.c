@@ -1,17 +1,16 @@
 #define _GNU_SOURCE
+#include "display_backend.h"
 #include "fonts.h"
 #include "ui.h"
 
 #include <errno.h>
 #include <getopt.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include <lvgl/lvgl.h>
 
@@ -31,7 +30,7 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "用法: %s [选项]\n"
             "\n"
-            "作为 labwc（或其他 Wayland 合成器）下的普通客户端运行，\n"
+            "在 Wayland 或 X11 桌面上以普通客户端窗口运行（自动选择后端），\n"
             "不会独占 DRM/KMS 或 fbdev，也不会替换 LXQt。\n"
             "\n"
             "选项:\n"
@@ -43,8 +42,11 @@ static void usage(const char *argv0)
             "  --font PATH      CJK 字体文件（TTF/TTC/OTF；或环境变量 LVGL_SHELL_FONT）\n"
             "  -h, --help       显示本说明\n"
             "\n"
-            "需要已运行的 Wayland 会话（WAYLAND_DISPLAY / XDG_RUNTIME_DIR）。\n"
-            "在平板的 LXQt 会话里，于 QTerminal 中执行 ./lvgl-shell 即可。\n",
+            "显示后端（类似浏览器的 GDK_BACKEND / ozone）：\n"
+            "  LVGL_SHELL_BACKEND=wayland|x11  强制后端；未设置时按 WAYLAND_DISPLAY、\n"
+            "  DISPLAY、XDG_SESSION_TYPE 自动选择，初始化失败会尝试另一后端。\n"
+            "\n"
+            "在图形会话的终端中执行 ./lvgl-shell 即可。\n",
             argv0, DEFAULT_WIDTH, DEFAULT_HEIGHT);
 }
 
@@ -62,14 +64,31 @@ static int env_int(const char *name, int fallback)
     return (int)n;
 }
 
+/** Passed to UI / key handler so Esc can close either backend. */
+typedef struct {
+    lv_display_t *disp;
+    shell_backend_t backend;
+} shell_display_ctx_t;
+
 static void on_key(lv_event_t *e)
 {
     if(lv_event_get_key(e) == LV_KEY_ESC) {
-        lv_display_t *disp = lv_event_get_user_data(e);
-        if(disp) {
-            lv_wayland_window_close(disp);
+        shell_display_ctx_t *ctx = lv_event_get_user_data(e);
+        if(ctx && ctx->disp) {
+            shell_display_request_close(ctx->disp, ctx->backend);
         }
     }
+}
+
+static shell_backend_t other_backend(shell_backend_t b)
+{
+    if(b == SHELL_BACKEND_WAYLAND) {
+        return SHELL_BACKEND_X11;
+    }
+    if(b == SHELL_BACKEND_X11) {
+        return SHELL_BACKEND_WAYLAND;
+    }
+    return SHELL_BACKEND_NONE;
 }
 
 int main(int argc, char **argv)
@@ -129,18 +148,47 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    if(!getenv("WAYLAND_DISPLAY") && !getenv("WAYLAND_SOCKET")) {
-        fprintf(stderr,
-                "lvgl-shell: 未检测到 WAYLAND_DISPLAY。\n"
-                "请在 labwc 会话中运行，例如在 LXQt 的 QTerminal 里执行：\n"
-                "  ./lvgl-shell\n"
-                "不要用 DRM/KMS 或 fbdev 直接启动本程序。\n");
-        /* Still try: some setups only have XDG_RUNTIME_DIR + wayland-0. */
-    }
-
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     signal(SIGPIPE, SIG_IGN);
+
+    const char *choose_reason = NULL;
+    shell_backend_t backend = shell_backend_choose(&choose_reason);
+    if(backend == SHELL_BACKEND_NONE) {
+        fprintf(stderr,
+                "lvgl-shell: 无法确定显示后端。\n"
+                "%s\n"
+                "请设置 WAYLAND_DISPLAY、DISPLAY，或使用 LVGL_SHELL_BACKEND=wayland|x11。\n",
+                choose_reason ? choose_reason : "");
+        return 2;
+    }
+
+    fprintf(stderr,
+            "lvgl-shell: 选用 %s 后端（依据：%s）\n",
+            shell_backend_name(backend),
+            choose_reason ? choose_reason : "(未知)");
+    fflush(stderr);
+
+    char pre_err[512];
+    if(!shell_backend_session_preflight(backend, pre_err, sizeof(pre_err))) {
+        shell_backend_t alt = other_backend(backend);
+        if(alt != SHELL_BACKEND_NONE && shell_backend_env_available(alt)
+           && shell_backend_session_preflight(alt, pre_err, sizeof(pre_err))) {
+            fprintf(stderr,
+                    "lvgl-shell: %s 会话检查未通过：%s\n"
+                    "lvgl-shell: 正在回退到 %s…\n",
+                    shell_backend_name(backend),
+                    pre_err[0] ? pre_err : "(无详细信息)",
+                    shell_backend_name(alt));
+            backend = alt;
+        } else {
+            fprintf(stderr,
+                    "lvgl-shell: %s 会话不可用：%s\n",
+                    shell_backend_name(backend),
+                    pre_err[0] ? pre_err : "(无详细信息)");
+            return 1;
+        }
+    }
 
     lv_init();
 
@@ -148,71 +196,64 @@ int main(int argc, char **argv)
     shell_fonts_load(&fonts, font_path, argv[0]);
 
     char title[] = "Clover 主界面";
-    lv_display_t *disp = lv_wayland_window_create((uint32_t)width, (uint32_t)height,
-                                                  title, NULL);
-    if(!disp) {
+    lv_display_t *disp = NULL;
+    char errbuf[512];
+    bool opened = shell_display_open(backend, width, height, title, fullscreen, maximize,
+                                     &disp, errbuf, sizeof(errbuf));
+
+    if(!opened) {
+        shell_backend_t alt = other_backend(backend);
+        bool alt_ok = alt != SHELL_BACKEND_NONE && shell_backend_env_available(alt);
+        if(alt_ok) {
+            fprintf(stderr,
+                    "lvgl-shell: %s 初始化失败：%s\n"
+                    "lvgl-shell: 正在回退到 %s…\n",
+                    shell_backend_name(backend),
+                    errbuf[0] ? errbuf : "(无详细信息)",
+                    shell_backend_name(alt));
+            backend = alt;
+            opened = shell_display_open(backend, width, height, title, fullscreen, maximize,
+                                        &disp, errbuf, sizeof(errbuf));
+        }
+    }
+
+    if(!opened || !disp) {
         fprintf(stderr,
-                "lvgl-shell: 无法创建 Wayland 窗口。\n"
-                "请确认 labwc（或其他合成器）正在运行，并且 "
-                "WAYLAND_DISPLAY / XDG_RUNTIME_DIR 已设置。\n");
+                "lvgl-shell: 无法创建 %s 窗口：%s\n"
+                "Wayland 需要合成器与 WAYLAND_DISPLAY；X11 需要 DISPLAY。\n"
+                "可用 LVGL_SHELL_BACKEND 强制后端。\n",
+                shell_backend_name(backend),
+                errbuf[0] ? errbuf : "(无详细信息)");
         shell_fonts_unload(&fonts);
         lv_deinit();
         return 1;
     }
 
-    if(fullscreen) {
-        lv_wayland_window_set_fullscreen(disp, true);
-    } else if(maximize) {
-        lv_wayland_window_set_maximized(disp, true);
-    }
+    lv_group_t *group = shell_display_bind_input(disp, backend);
 
-    /* Keyboard focus so Esc can close the window. */
-    lv_group_t *group = lv_group_create();
-    lv_group_set_default(group);
-    lv_indev_t *kb = lv_wayland_get_keyboard(disp);
-    if(kb) {
-        lv_indev_set_group(kb, group);
-    }
-    lv_indev_t *axis = lv_wayland_get_pointeraxis(disp);
-    if(axis) {
-        lv_indev_set_group(axis, group);
-    }
-
+    shell_display_ctx_t disp_ctx = { .disp = disp, .backend = backend };
     shell_ui_create(disp, &fonts);
 
     lv_obj_t *scr = lv_display_get_screen_active(disp);
     lv_group_add_obj(group, scr);
-    lv_obj_add_event_cb(scr, on_key, LV_EVENT_KEY, disp);
+    lv_obj_add_event_cb(scr, on_key, LV_EVENT_KEY, &disp_ctx);
     lv_obj_set_click_focusable(scr, true);
 
     fprintf(stderr,
-            "lvgl-shell: Wayland 窗口 %dx%d%s%s，字体 %s\n",
+            "lvgl-shell: %s 窗口 %dx%d%s%s，字体 %s\n",
+            shell_backend_name(backend),
             width, height,
             maximize ? "（最大化）" : "",
             fullscreen ? "（全屏）" : "",
             fonts.path ? fonts.path : "内置 Montserrat（无中文）");
 
-    while(!g_quit && lv_wayland_window_is_open(disp)) {
-        uint32_t wait_ms = lv_timer_handler();
-        if(wait_ms == LV_NO_TIMER_READY || wait_ms > 32) {
-            wait_ms = 16;
-        }
-        int fd = lv_wayland_get_fd();
-        if(fd >= 0) {
-            struct pollfd pfd = { .fd = fd, .events = POLLIN };
-            int pr = poll(&pfd, 1, (int)wait_ms);
-            if(pr < 0 && errno != EINTR) {
-                fprintf(stderr, "lvgl-shell: poll: %s\n", strerror(errno));
-                break;
-            }
-        } else {
-            usleep(wait_ms * 1000);
-        }
+    while(!g_quit && shell_display_pump(disp, backend, &g_quit)) {
+        /* loop */
     }
 
     shell_fonts_unload(&fonts);
-    if(lv_wayland_window_is_open(disp)) {
-        lv_wayland_window_close(disp);
+    if(shell_display_is_open(disp, backend)) {
+        shell_display_close(disp, backend);
     }
     lv_deinit();
     return 0;

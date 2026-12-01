@@ -16,8 +16,8 @@ set(LV_BUILD_CONF_PATH "${CMAKE_CURRENT_SOURCE_DIR}/lv_conf.h" CACHE PATH "" FOR
 set(LV_USE_FIND_PACKAGE OFF CACHE BOOL "" FORCE)
 set(LV_USE_PKG_CONFIG ON CACHE BOOL "" FORCE)
 set(LV_FETCH_DEPENDENCIES OFF CACHE BOOL "" FORCE)
-# Parse lv_conf.h so CONFIG_LV_USE_WAYLAND etc. are set; otherwise the
-# Wayland protocol sources and pkg-config deps are never wired in.
+# Parse lv_conf.h so CONFIG_LV_USE_WAYLAND / CONFIG_LV_USE_X11 etc. are set;
+# otherwise protocol sources and pkg-config deps are not wired in.
 set(LV_BUILD_SET_CONFIG_OPTS ON CACHE BOOL "" FORCE)
 set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
 set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -29,6 +29,8 @@ add_subdirectory(third_party/lvgl EXCLUDE_FROM_ALL)
 
 add_executable(lvgl-shell
   src/main.c
+  src/display_env.c
+  src/display_backend.c
   src/fonts.c
   src/status.c
   src/launch.c

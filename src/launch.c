@@ -91,11 +91,18 @@ int shell_spawn(const char *const argv[], char *err, size_t errlen)
         /* Detach from the shell's process group so a later SIGINT on the
          * terminal does not kill the launched app. */
         setsid();
-        /* Prefer Wayland for toolkit apps launched from this shell. */
-        setenv("XDG_SESSION_TYPE", "wayland", 0);
-        setenv("MOZ_ENABLE_WAYLAND", "1", 0);
-        setenv("GDK_BACKEND", "wayland", 0);
-        setenv("QT_QPA_PLATFORM", "wayland", 0);
+        /* Match toolkit backend to the session the shell is running in. */
+        if(getenv("WAYLAND_DISPLAY") || getenv("WAYLAND_SOCKET")) {
+            setenv("XDG_SESSION_TYPE", "wayland", 0);
+            setenv("MOZ_ENABLE_WAYLAND", "1", 0);
+            setenv("GDK_BACKEND", "wayland", 0);
+            setenv("QT_QPA_PLATFORM", "wayland", 0);
+        } else if(getenv("DISPLAY") && getenv("DISPLAY")[0]) {
+            setenv("XDG_SESSION_TYPE", "x11", 0);
+            unsetenv("MOZ_ENABLE_WAYLAND");
+            setenv("GDK_BACKEND", "x11", 0);
+            setenv("QT_QPA_PLATFORM", "xcb", 0);
+        }
         execvp(argv[0], (char *const *)argv);
         _exit(127);
     }
