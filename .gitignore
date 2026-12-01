@@ -1,0 +1,57 @@
+# Build directories (names the box may also discard: build/ dist/ out/ …)
+obj-aarch64/
+obj-native/
+obj-*/
+build/
+cmake-build*/
+out/
+dist/
+target/
+coverage/
+bin/
+
+# CMake / Ninja / compiler artefacts
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+CTestTestfile.cmake
+CMakeUserPresets.json
+compile_commands.json
+*.ninja
+.ninja_deps
+.ninja_log
+cmake_*.cmake
+*.o
+*.obj
+*.a
+*.ko
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+*.app
+
+# Editor / IDE / OS junk
+.cache/
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.user
+*.userprefs
+.project
+.cproject
+.settings/
+*.code-workspace
+
+# Python / local tooling
+__pycache__/
+*.pyc
+.venv/
+venv/
